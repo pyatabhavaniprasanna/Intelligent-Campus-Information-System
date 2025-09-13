@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ICIS — Intelligent Campus Information System</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; background: #f5f7fb; margin:0; padding:0; }
+    .container { max-width: 1000px; margin: 24px auto; background: #fff; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.08); padding: 20px; }
+    h1 { margin-top:0; }
+    .layout { display:flex; gap: 16px; }
+    .left, .right { padding: 12px; }
+    .left { flex: 1; border-right: 1px solid #eee; }
+    .right { width: 360px; }
+    #chatBox { height: 480px; overflow:auto; background:#fafafa; border-radius:6px; padding:12px; border:1px solid #eee; }
+    .msg { margin: 8px 0; }
+    .user { text-align: right; }
+    .bubble { display:inline-block; padding:10px 12px; border-radius:14px; max-width: 80%; }
+    .bubble.user { background: #92c1ff; color: #fff; }
+    .bubble.bot { background: #f0f0f0; color: #111; }
+    #inputRow { display:flex; margin-top:12px; gap:8px; }
+    input[type="text"] { flex:1; padding:10px; border-radius:6px; border:1px solid #ddd; }
+    button { padding:10px 14px; border-radius:6px; border:none; background:#2f6fe3; color:#fff; cursor:pointer; }
+    .module { background:#f9fbff; padding:10px; border-radius:6px; margin-bottom:10px; border:1px solid #eef; }
+    .module h3 { margin:0 0 8px 0; font-size:16px; }
+    .module button { background:#0b63d6; padding:8px 10px; font-size:13px;}
+    .small { font-size:13px; color:#666; }
+    .result { padding:8px; border-radius:6px; background:#fff; border:1px solid #eee; margin:8px 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ICIS — Intelligent Campus Information System</h1>
+    <div class="layout">
+      <div class="left">
+        <div id="chatBox" aria-live="polite"></div>
+        <div id="inputRow">
+          <input id="userInput" type="text" placeholder="Ask me about library, dining, schedules, events...">
+          <button id="sendBtn">Send</button>
+        </div>
+      </div>
+      <div class="right">
+        <div class="module">
+          <h3>Quick Modules</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button onclick="fetchModule('events')">Events</button>
+            <button onclick="fetchModule('dining')">Dining</button>
+            <button onclick="fetchModule('library')">Library</button>
+            <button onclick="fetchModule('schedules')">Schedules</button>
+            <button onclick="fetchModule('facilities')">Facilities</button>
+            <button onclick="fetchModule('admin')">Admin</button>
+          </div>
+          <p class="small">Tip: Type natural questions in chat like "When is CSE101?" or "library hours".</p>
+        </div>
+
+        <div class="module">
+          <h3>Search</h3>
+          <input id="quickSearch" type="text" placeholder="Search... (e.g., AI, canteen, exam)" style="width:100%; padding:8px; border-radius:6px; border:1px solid #ddd; margin-bottom:8px;">
+          <button onclick="doQuickSearch()">Search</button>
+          <div id="searchResults"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+<script>
+const chatBox = document.getElementById("chatBox");
+const userInput = document.getElementById("userInput");
+
+function appendMessage(text, who="bot") {
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (who === "user"? "user": "bot");
+  const bubble = document.createElement("div");
+  bubble.className = "bubble " + (who === "user"? "user": "bot");
+  bubble.innerText = text;
+  wrap.appendChild(bubble);
+  chatBox.appendChild(wrap);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+document.getElementById("sendBtn").addEventListener("click", sendMessage);
+userInput.addEventListener("keypress", function(e){ if(e.key === 'Enter') sendMessage(); });
+
+function sendMessage(){
+  const text = userInput.value.trim();
+  if(!text) return;
+  appendMessage(text, "user");
+  userInput.value = "";
+  fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({message: text})
+  }).then(resp => resp.json()).then(data => {
+    if(data && data.reply) {
+      appendMessage(data.reply, "bot");
+    } else {
+      appendMessage("Sorry, I couldn't get a reply.", "bot");
+    }
+  }).catch(err => {
+    appendMessage("Error connecting to server.", "bot");
+    console.error(err);
+  });
+}
+
+function fetchModule(mod) {
+  appendMessage("Fetching " + mod + "...", "user");
+  fetch("/api/info?module=" + encodeURIComponent(mod))
+    .then(r => r.json())
+    .then(res => {
+      if(res.success) {
+        const data = res.data;
+        renderModuleResult(mod, data);
+      } else {
+        appendMessage("Module not found.", "bot");
+      }
+    }).catch(e => {
+      appendMessage("Error fetching module.", "bot");
+      console.error(e);
+    });
+}
+
+function renderModuleResult(mod, data) {
+  let text = "";
+  if(mod === "events") {
+    if(data.length === 0) text = "No upcoming events.";
+    else {
+      data.forEach(e => {
+        text += ${e.title} — ${e.date} ${e.time} at ${e.venue}\n${e.description}\n\n;
+      });
+    }
+  } else if(mod === "dining") {
+    data.forEach(d => {
+      text += ${d.name} — ${d.hours}\nMenu: ${d.menu.join("; ")}\nContact: ${d.contact}\n\n;
+    });
+  } else if(mod === "library") {
+    if(typeof data === "object") {
+      text = Library hours: ${data.hours}\nServices:\n;
+      data.services && data.services.forEach(s => text += - ${s}\n);
+      text += \nContact: ${data.contact};
+    } else {
+      text = JSON.stringify(data, null, 2);
+    }
+  } else if(mod === "schedules") {
+    data.forEach(s => {
+      text += ${s.course_code} - ${s.course_name}\n${s.days} ${s.time} @ ${s.venue}\nInstructor: ${s.instructor}\n\n;
+    });
+  } else if(mod === "facilities") {
+    data.forEach(f => {
+      text += ${f.name} (${f.type}) — ${f.hours}\nContact: ${f.contact}\n\n;
+    });
+  } else if(mod === "admin") {
+    data.forEach(a => {
+      text += ${a.procedure}\nSteps:\n;
+      a.steps.forEach(st => text += ` - ${st}\n`);
+      text += Contact: ${a.contact}\n\n;
+    });
+  } else {
+    text = JSON.stringify(data, null, 2);
+  }
+
+  appendMessage(text, "bot");
+}
+
+function doQuickSearch(){
+  const q = document.getElementById("quickSearch").value.trim();
+  if(!q) return;
+  appendMessage("Search: " + q, "user");
+  fetch("/api/info?q=" + encodeURIComponent(q))
+    .then(r => r.json())
+    .then(res => {
+      if(res.success && res.data) {
+        // show brief summary in chat
+        let summary = "Search results:\n";
+        const d = res.data;
+        if(d.events && d.events.length) summary += Events: ${d.events.length}\n;
+        if(d.dining && d.dining.length) summary += Dining: ${d.dining.length}\n;
+        if(d.schedules && d.schedules.length) summary += Schedules: ${d.schedules.length}\n;
+        if(d.facilities && d.facilities.length) summary += Facilities: ${d.facilities.length}\n;
+        if((d.library && d.library.length) || (d.admin && d.admin.length)) {
+          summary += Other matches: library(${d.library.length}), admin(${d.admin.length})\n;
+        }
+        appendMessage(summary, "bot");
+      } else {
+        appendMessage("No results found.", "bot");
+      }
+    }).catch(e => {
+      appendMessage("Search error.", "bot");
+    });
+}
+</script>
+</body>
+</html>
